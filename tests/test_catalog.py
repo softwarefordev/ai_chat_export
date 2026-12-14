@@ -17,6 +17,7 @@ from ai_chat_export.catalog import (
     load_catalog,
 )
 from ai_chat_export.ide import load_sessions
+from ai_chat_export.transcript import AGENT_FOLLOWUP_QUERY
 from tests.support import write_chat
 
 
@@ -208,6 +209,19 @@ class CatalogTests(unittest.TestCase):
             project="demo",
             transcript_id="titled",
             lines=[_user_line("River map\nsecond line")],
+        )
+        sessions = load_sessions(self.root / "missing-chats", self.root / "projects")
+        self.assertEqual(sessions[0].display_title, "River map")
+
+    def test_ide_title_skips_agent_followup_query(self):
+        _write_transcript(
+            self.root / "projects",
+            project="demo",
+            transcript_id="followup-title",
+            lines=[
+                _user_line(AGENT_FOLLOWUP_QUERY),
+                _user_line("River map\nsecond line"),
+            ],
         )
         sessions = load_sessions(self.root / "missing-chats", self.root / "projects")
         self.assertEqual(sessions[0].display_title, "River map")

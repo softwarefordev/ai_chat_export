@@ -43,6 +43,15 @@ SECTION_HEADINGS = {
     "tool_output": "Tool output",
 }
 
+AGENT_FOLLOWUP_QUERY = (
+    "Briefly inform the user about the task result and perform any follow-up "
+    "actions (if needed). If there's no follow-ups needed, don't explicitly say that."
+)
+
+
+def is_agent_followup_query(query: str) -> bool:
+    return query.strip() == AGENT_FOLLOWUP_QUERY
+
 
 def build_transcript(
     messages: list[dict],
@@ -99,6 +108,8 @@ def build_transcript(
             query = query_text(typed)
             detail = detail_text(parts) if show_detail else ""
             turn_time = turn_timestamp(parts)
+            if is_agent_followup_query(query) and not images and not detail:
+                query = ""
             if query or images or detail:
                 flush()
                 stretch_time = turn_time

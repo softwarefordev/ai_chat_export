@@ -13,7 +13,11 @@ from ai_chat_export.copilot_ide import (
     load_vscode_catalog,
 )
 from ai_chat_export.store import Conversation
-from ai_chat_export.transcript import element_texts, query_text
+from ai_chat_export.transcript import (
+    element_texts,
+    is_agent_followup_query,
+    query_text,
+)
 
 
 def load_sessions(
@@ -81,7 +85,9 @@ def load_ide_conversation(directory: Path) -> tuple[Conversation, list[str]]:
         content = message.get("content")
         if role == "user":
             for part in _text_parts(content):
-                prompts.extend(element_texts(part, "user_query"))
+                for query in element_texts(part, "user_query"):
+                    if not is_agent_followup_query(query):
+                        prompts.append(query)
         conversation.messages.append({"role": role, "content": _adapt_content(content)})
     return conversation, prompts
 
@@ -148,7 +154,7 @@ def _first_query_line(path: Path) -> str | None:
             if not isinstance(message, dict):
                 continue
             query = query_text(_text_parts(message.get("content")))
-            if not query.strip():
+            if not query.strip() or is_agent_followup_query(query):
                 continue
             first = query.splitlines()[0].strip()
             return first or None

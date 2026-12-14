@@ -4,7 +4,12 @@ from pathlib import Path
 from urllib.parse import unquote, urlsplit
 
 from ai_chat_export.store import load_conversation, sqlite_uri
-from ai_chat_export.transcript import build_transcript, caption
+from ai_chat_export.transcript import (
+    AGENT_FOLLOWUP_QUERY,
+    build_transcript,
+    caption,
+    is_agent_followup_query,
+)
 from tests.support import PNG, sample_messages, write_db, write_protobuf_db
 
 
@@ -107,6 +112,14 @@ class StoreTests(unittest.TestCase):
 
 
 class TranscriptTests(unittest.TestCase):
+    def test_agent_followup_query_matches_exact_string(self):
+        self.assertTrue(is_agent_followup_query(AGENT_FOLLOWUP_QUERY))
+        self.assertTrue(is_agent_followup_query(f"  {AGENT_FOLLOWUP_QUERY}\n"))
+        self.assertFalse(is_agent_followup_query("Please add a river tool."))
+        self.assertFalse(
+            is_agent_followup_query(AGENT_FOLLOWUP_QUERY + " and then archive.")
+        )
+
     def test_query_portion_omits_markup_and_injected_context(self):
         query = "Please add a river tool."
         wrapped = (
@@ -138,6 +151,59 @@ class TranscriptTests(unittest.TestCase):
         )
         you = next(block for block in transcript.blocks if block.kind == "you")
         self.assertEqual(you.text, query)
+
+    def test_agent_followup_query_is_omitted(self):
+        messages = [
+            {
+                "role": "user",
+                "content": f"<user_query>{AGENT_FOLLOWUP_QUERY}</user_query>",
+            }
+        ]
+        transcript = build_transcript(messages, [AGENT_FOLLOWUP_QUERY])
+        self.assertEqual(transcript.blocks, [])
+
+    def test_agent_followup_does_not_split_agent_stretch(self):
+        query = "Please add a river tool."
+        messages = [
+            {"role": "assistant", "content": "FIRST_ASSISTANT"},
+            {
+                "role": "user",
+                "content": f"<user_query>{AGENT_FOLLOWUP_QUERY}</user_query>",
+            },
+            {"role": "assistant", "content": "SECOND_ASSISTANT"},
+        ]
+        transcript = build_transcript(messages, [AGENT_FOLLOWUP_QUERY])
+        agents = [block for block in transcript.blocks if block.kind == "agent"]
+        you = [block for block in transcript.blocks if block.kind == "you"]
+        self.assertEqual(you, [])
+        self.assertEqual(len(agents), 1)
+        self.assertIn("FIRST_ASSISTANT", agents[0].text)
+        self.assertIn("SECOND_ASSISTANT", agents[0].text)
+
+    def test_real_prompt_kept_beside_followups(self):
+        query = "Please add a river tool."
+        messages = [
+            {"role": "user", "content": f"<user_query>{query}</user_query>"},
+            {"role": "assistant", "content": "Working on it."},
+            {
+                "role": "user",
+                "content": f"<user_query>{AGENT_FOLLOWUP_QUERY}</user_query>",
+            },
+            {"role": "assistant", "content": "Done."},
+            {
+                "role": "user",
+                "content": f"<user_query>{AGENT_FOLLOWUP_QUERY}</user_query>",
+            },
+        ]
+        transcript = build_transcript(messages, [query, AGENT_FOLLOWUP_QUERY])
+        you = [block for block in transcript.blocks if block.kind == "you"]
+        agents = [block for block in transcript.blocks if block.kind == "agent"]
+        self.assertEqual([block.text for block in you], [query])
+        self.assertEqual(len(agents), 1)
+        self.assertIn("Working on it.", agents[0].text)
+        self.assertIn("Done.", agents[0].text)
+        visible = "\n".join(block.text for block in transcript.blocks)
+        self.assertNotIn(AGENT_FOLLOWUP_QUERY, visible)
 
     def test_summary_only_message_is_omitted(self):
         summary = "Earlier turns covered the exporter."
